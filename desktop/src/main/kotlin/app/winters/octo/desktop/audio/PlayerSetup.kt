@@ -4,6 +4,7 @@ import app.winters.octo.desktop.player.DEFAULT_OUTPUT
 import app.winters.octo.desktop.player.DesktopPlayer
 import app.winters.octo.desktop.player.SilentPlayer
 import app.winters.octo.desktop.settings.SettingsStore
+import app.winters.octo.playback.TransitionPlans
 import app.winters.octo.playback.TransitionProfiles
 import app.winters.octo.subsonic.SubsonicClient
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,8 @@ fun openPlayer(
     landed: (String) -> String? = { null },
     // Whether the server signed in now hands out transition profiles.
     transitions: () -> Boolean = { false },
+    // Whether it hands out blends it planned for two songs (this fork).
+    transitionPlans: () -> Boolean = { false },
     // What streams ask for, and a copy kept on this computer for a song.
     params: () -> Map<String, String> = { mapOf("format" to "raw") },
     kept: (String) -> java.io.File? = { null },
@@ -44,8 +47,9 @@ fun openPlayer(
         keepStartAfter(engine, settings, scope)
         val device = playback.outputDevice?.takeUnless { it == DEFAULT_OUTPUT }
         val profiles = EngineProfiles(scope, ServerTransitions(client, transitions)::current, { serverSongId(it, landed) }, engine::setSongProfile)
+        val plans = EnginePlans(scope, ServerPlans(client, transitionPlans)::current, { serverSongId(it, landed) }, engine::setServerTransition)
         val sources = LocalOrServer(ServerSongs(headers, landed, params, client), kept)
-        val player = EnginePlayer(engine, sources, volume = playback.volume, device = device, profiles = profiles)
+        val player = EnginePlayer(engine, sources, volume = playback.volume, device = device, profiles = profiles, plans = plans)
         OpenedPlayer(player, null)
     } catch (e: Throwable) {
         if (e is VirtualMachineError) throw e
@@ -67,6 +71,22 @@ class ServerTransitions(private val client: () -> SubsonicClient?, private val o
         if (server !== forClient) {
             forClient = server
             kept = TransitionProfiles(fetch = { id -> server.transitionProfile(id) })
+        }
+        kept
+    }
+}
+
+// The kept blends the server signed in now planned, while it hands them
+// out; kept anew when the server changes.
+class ServerPlans(private val client: () -> SubsonicClient?, private val offers: () -> Boolean) {
+    private var forClient: SubsonicClient? = null
+    private var kept: TransitionPlans? = null
+
+    fun current(): TransitionPlans? = synchronized(this) {
+        val server = client()?.takeIf { offers() } ?: return null
+        if (server !== forClient) {
+            forClient = server
+            kept = TransitionPlans(fetch = { from, to -> server.transitionPlan(from, to) })
         }
         kept
     }

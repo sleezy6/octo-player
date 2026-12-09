@@ -402,6 +402,18 @@ class SubsonicClient(
     suspend fun transitionProfile(id: String): TransitionProfileAnswer =
         get("getTransitionProfile", mapOf("id" to id), "transitionProfile", TransitionProfileAnswer.serializer(), TransitionProfileAnswer(id))
 
+    // The blend the server planned from library song `from` into library song
+    // `to` (this fork: AudioMuse-AI's), `pending` while it works one out. Only
+    // for servers that list the octoTransitionPlans extension.
+    suspend fun transitionPlan(from: String, to: String): TransitionPlanAnswer =
+        get(
+            "getTransitionPlan",
+            mapOf("from" to from, "to" to to),
+            "transitionPlan",
+            TransitionPlanAnswer.serializer(),
+            TransitionPlanAnswer(from, to),
+        )
+
     // The songs played most right now, ranked like an artist's top songs.
     // `chart` picks another chart (CHART_NEW_SONGS, CHART_TRENDING, a genre's
     // number) on servers that list octoTopSongs version 2; without it, the

@@ -751,6 +751,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_octo_audio_checksum_method_engine_set_replaygain(
     ): Int
+    external fun uniffi_octo_audio_checksum_method_engine_set_server_transition(
+    ): Int
     external fun uniffi_octo_audio_checksum_method_engine_set_song_profile(
     ): Int
     external fun uniffi_octo_audio_checksum_method_engine_set_speed(
@@ -881,6 +883,8 @@ internal object UniffiLib {
     external fun uniffi_octo_audio_fn_method_engine_set_repeat(`ptr`: Long,`mode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_octo_audio_fn_method_engine_set_replaygain(`ptr`: Long,`settings`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_octo_audio_fn_method_engine_set_server_transition(`ptr`: Long,`fromItemId`: RustBuffer.ByValue,`toItemId`: RustBuffer.ByValue,`transition`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_octo_audio_fn_method_engine_set_song_profile(`ptr`: Long,`itemId`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1146,6 +1150,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_octo_audio_checksum_method_engine_set_replaygain() and 0xFFFF) != 38530) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_octo_audio_checksum_method_engine_set_server_transition() and 0xFFFF) != 65317) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_octo_audio_checksum_method_engine_set_song_profile() and 0xFFFF) != 37095) {
@@ -1844,6 +1851,15 @@ public interface EngineInterface {
     fun `setReplaygain`(`settings`: ReplayGainSettings)
     
     /**
+     * A blend the server planned from the song queued as `from_item_id` into the one queued
+     * as `to_item_id` (this fork: AudioMuse-AI's, through Octo), or `None` to forget it. While
+     * smart transitions are on and it fits both songs, it plays in place of the engine's own
+     * plan for that pair; hand it over before the blend is decided, which is some seconds
+     * before the playing song's end.
+     */
+    fun `setServerTransition`(`fromItemId`: kotlin.String, `toItemId`: kotlin.String, `transition`: ServerTransition?)
+    
+    /**
      * The transition profile of the song queued as `item_id`, from its
      * server, or `None` to forget it. With one, that song's start and end
      * are planned from it instead of being read from the stream.
@@ -2413,6 +2429,29 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
         it,
         
         FfiConverterTypeReplayGainSettings.lower(`settings`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * A blend the server planned from the song queued as `from_item_id` into the one queued
+     * as `to_item_id` (this fork: AudioMuse-AI's, through Octo), or `None` to forget it. While
+     * smart transitions are on and it fits both songs, it plays in place of the engine's own
+     * plan for that pair; hand it over before the blend is decided, which is some seconds
+     * before the playing song's end.
+     */
+    @Throws(EngineException::class)override fun `setServerTransition`(`fromItemId`: kotlin.String, `toItemId`: kotlin.String, `transition`: ServerTransition?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_octo_audio_fn_method_engine_set_server_transition(
+        it,
+        
+        FfiConverterString.lower(`fromItemId`),
+        FfiConverterString.lower(`toItemId`),
+        FfiConverterOptionalTypeServerTransition.lower(`transition`),_status)
 }
     }
     
@@ -4377,6 +4416,158 @@ public object FfiConverterTypeReplayGainSettings: FfiConverterRustBuffer<ReplayG
 
 
 /**
+ * One song's curves through the blend, one value every `step_ms`: volume (0 to 1, a fader on
+ * top of the song's own level), speed (1 = normal) and how much to turn down (or up) its highs,
+ * mids and bass, in dB. A list may be empty: that curve stays at its rest value.
+ */
+data class ServerCurves (
+    val `volume`: List<kotlin.Double>
+    , 
+    val `speed`: List<kotlin.Double> = listOf() 
+    , 
+    val `highDb`: List<kotlin.Double> = listOf() 
+    , 
+    val `midDb`: List<kotlin.Double> = listOf() 
+    , 
+    val `bassDb`: List<kotlin.Double> = listOf() 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerCurves: FfiConverterRustBuffer<ServerCurves> {
+    override fun read(buf: ByteBuffer): ServerCurves {
+        return ServerCurves(
+            FfiConverterSequenceDouble.read(buf),
+            FfiConverterSequenceDouble.read(buf),
+            FfiConverterSequenceDouble.read(buf),
+            FfiConverterSequenceDouble.read(buf),
+            FfiConverterSequenceDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerCurves) = (
+            FfiConverterSequenceDouble.allocationSize(value.`volume`) +
+            FfiConverterSequenceDouble.allocationSize(value.`speed`) +
+            FfiConverterSequenceDouble.allocationSize(value.`highDb`) +
+            FfiConverterSequenceDouble.allocationSize(value.`midDb`) +
+            FfiConverterSequenceDouble.allocationSize(value.`bassDb`)
+    )
+
+    override fun write(value: ServerCurves, buf: ByteBuffer) {
+            FfiConverterSequenceDouble.write(value.`volume`, buf)
+            FfiConverterSequenceDouble.write(value.`speed`, buf)
+            FfiConverterSequenceDouble.write(value.`highDb`, buf)
+            FfiConverterSequenceDouble.write(value.`midDb`, buf)
+            FfiConverterSequenceDouble.write(value.`bassDb`, buf)
+    }
+}
+
+
+
+/**
+ * The blend as the app hands it over. `start_ms` is in the playing song, `entry_ms` in the
+ * next one; the filters' corners are `high_hz` (high shelf), `mid_hz` and `mid_q` (peak) and
+ * `bass_hz` (low shelf). `incoming_high_pass_hz`, when set, opens a high-pass on the incoming
+ * song in place of its low shelf, as its bass curve rises. `kind` names the blend for the log.
+ */
+data class ServerTransition (
+    val `kind`: kotlin.String
+    , 
+    val `startMs`: kotlin.Long
+    , 
+    val `entryMs`: kotlin.Long
+    , 
+    val `overlapMs`: kotlin.Long
+    , 
+    val `stepMs`: kotlin.Double
+    , 
+    val `highHz`: kotlin.Double
+    , 
+    val `midHz`: kotlin.Double
+    , 
+    val `midQ`: kotlin.Double
+    , 
+    val `bassHz`: kotlin.Double
+    , 
+    val `incomingHighPassHz`: kotlin.Double? = null 
+    , 
+    val `outgoing`: ServerCurves
+    , 
+    val `incoming`: ServerCurves
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerTransition: FfiConverterRustBuffer<ServerTransition> {
+    override fun read(buf: ByteBuffer): ServerTransition {
+        return ServerTransition(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterTypeServerCurves.read(buf),
+            FfiConverterTypeServerCurves.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerTransition) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterLong.allocationSize(value.`startMs`) +
+            FfiConverterLong.allocationSize(value.`entryMs`) +
+            FfiConverterLong.allocationSize(value.`overlapMs`) +
+            FfiConverterDouble.allocationSize(value.`stepMs`) +
+            FfiConverterDouble.allocationSize(value.`highHz`) +
+            FfiConverterDouble.allocationSize(value.`midHz`) +
+            FfiConverterDouble.allocationSize(value.`midQ`) +
+            FfiConverterDouble.allocationSize(value.`bassHz`) +
+            FfiConverterOptionalDouble.allocationSize(value.`incomingHighPassHz`) +
+            FfiConverterTypeServerCurves.allocationSize(value.`outgoing`) +
+            FfiConverterTypeServerCurves.allocationSize(value.`incoming`)
+    )
+
+    override fun write(value: ServerTransition, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterLong.write(value.`startMs`, buf)
+            FfiConverterLong.write(value.`entryMs`, buf)
+            FfiConverterLong.write(value.`overlapMs`, buf)
+            FfiConverterDouble.write(value.`stepMs`, buf)
+            FfiConverterDouble.write(value.`highHz`, buf)
+            FfiConverterDouble.write(value.`midHz`, buf)
+            FfiConverterDouble.write(value.`midQ`, buf)
+            FfiConverterDouble.write(value.`bassHz`, buf)
+            FfiConverterOptionalDouble.write(value.`incomingHighPassHz`, buf)
+            FfiConverterTypeServerCurves.write(value.`outgoing`, buf)
+            FfiConverterTypeServerCurves.write(value.`incoming`, buf)
+    }
+}
+
+
+
+/**
  * What the planner needs about one song: its first 30 s and last 60 s, and
  * the whole song's level and tempo.
  */
@@ -5954,6 +6145,38 @@ public object FfiConverterOptionalTypeReplayGainInfo: FfiConverterRustBuffer<Rep
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeServerTransition: FfiConverterRustBuffer<ServerTransition?> {
+    override fun read(buf: ByteBuffer): ServerTransition? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeServerTransition.read(buf)
+    }
+
+    override fun allocationSize(value: ServerTransition?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeServerTransition.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ServerTransition?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeServerTransition.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSongProfile: FfiConverterRustBuffer<SongProfile?> {
     override fun read(buf: ByteBuffer): SongProfile? {
         if (buf.get().toInt() == 0) {
@@ -6096,6 +6319,34 @@ public object FfiConverterSequenceFloat: FfiConverterRustBuffer<List<kotlin.Floa
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterFloat.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceDouble: FfiConverterRustBuffer<List<kotlin.Double>> {
+    override fun read(buf: ByteBuffer): List<kotlin.Double> {
+        val len = buf.getInt()
+        return List<kotlin.Double>(len) {
+            FfiConverterDouble.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.Double>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterDouble.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.Double>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterDouble.write(it, buf)
         }
     }
 }

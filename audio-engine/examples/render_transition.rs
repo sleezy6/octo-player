@@ -324,6 +324,7 @@ fn render_pair(a: &str, b: &str, out: &Path, opts: &Options) -> Result<Outcome, 
         rate: plan.beat_match_rate,
         silence_gate_db: (plan.k != 0.0).then_some(automix::SILENCE_FLOOR_DB as f32),
         headroom_db: plan.headroom_db as f32,
+        curves: None,
     };
     let wanted = ((plan.start_secs() - from + overlap + AROUND_SECS) * RATE as f64) as usize;
     let (samples, markers) = render(a, b, from, plan.start_secs(), plan.entry_secs(), frames, shape, wanted)?;

@@ -7,7 +7,7 @@ use std::thread;
 
 use crossbeam_channel::{Sender, bounded, unbounded};
 
-use crate::automix::{AutomixSettings, SongProfile};
+use crate::automix::{AutomixSettings, ServerTransition, SongProfile};
 use crate::decode::TrackInfo;
 use crate::error::{EngineError, ErrorKind};
 use crate::output::cpal_driver::CpalDriver;
@@ -358,6 +358,24 @@ impl Engine {
             )),
         };
         self.send(Command::SetProfile { item_id, profile })
+    }
+
+    /// A blend the server planned from the song queued as `from_item_id` into the one queued
+    /// as `to_item_id` (this fork: AudioMuse-AI's, through Octo), or `None` to forget it. While
+    /// smart transitions are on and it fits both songs, it plays in place of the engine's own
+    /// plan for that pair; hand it over before the blend is decided, which is some seconds
+    /// before the playing song's end.
+    pub fn set_server_transition(
+        &self,
+        from_item_id: String,
+        to_item_id: String,
+        transition: Option<ServerTransition>,
+    ) -> Result<(), EngineError> {
+        let plan = match transition {
+            None => None,
+            Some(t) => Some(t.to_plan().ok_or_else(|| invalid("a server blend that cannot be played"))?),
+        };
+        self.send(Command::SetServerTransition { from_id: from_item_id, to_id: to_item_id, plan })
     }
 
     pub fn set_eq(&self, eq: EqSettings) -> Result<(), EngineError> {

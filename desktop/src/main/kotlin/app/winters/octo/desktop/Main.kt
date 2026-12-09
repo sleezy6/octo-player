@@ -83,6 +83,7 @@ import app.winters.octo.design.TextLook
 import app.winters.octo.desktop.window.screenAreas
 import app.winters.octo.desktop.window.seeThroughMacTitleBar
 import app.winters.octo.subsonic.OCTO_TRANSITIONS
+import app.winters.octo.subsonic.OCTO_TRANSITION_PLANS
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
@@ -220,6 +221,7 @@ fun main(args: Array<String>) {
                 { made?.connection?.headers.orEmpty() + parts.accounts.security.deviceHeaders() },
                 { id -> made?.fetches?.landedId(id) },
                 transitions = { made?.connection?.supports(OCTO_TRANSITIONS) == true },
+                transitionPlans = { made?.connection?.supports(OCTO_TRANSITION_PLANS) == true },
                 params = { made?.streamParams() ?: mapOf("format" to "raw") },
                 kept = { id -> made?.offline?.localFile(id) },
                 opened = parts.engine,
