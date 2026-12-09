@@ -11,6 +11,7 @@ import app.winters.octo.audio.EqSettings
 import app.winters.octo.audio.PlaybackState
 import app.winters.octo.audio.QueueItem
 import app.winters.octo.audio.ReplayGainSettings
+import app.winters.octo.audio.ServerTransition
 import app.winters.octo.audio.SongProfile
 import app.winters.octo.audio.TrustedCertificate
 import app.winters.octo.audio.PanicHeader
@@ -75,6 +76,11 @@ interface AudioEngine : AutoCloseable {
     // The server's transition profile of the song queued as `itemId`, which
     // the engine then plans that song's blends from; null forgets it.
     fun setSongProfile(itemId: String, profile: SongProfile?)
+
+    // The blend the server planned from the song queued as `fromItemId` into
+    // the one queued as `toItemId` (this fork: AudioMuse-AI's), which the
+    // engine then plays instead of its own plan for that pair; null forgets it.
+    fun setServerTransition(fromItemId: String, toItemId: String, plan: ServerTransition?)
 
     fun setEq(eq: EqSettings)
 
@@ -200,6 +206,15 @@ class NativeAudioEngine(private val engine: Engine) : AudioEngine {
             engine.setSongProfile(itemId, profile)
         } catch (e: EngineException) {
             System.err.println("automix: the profile for $itemId was not taken: ${e.message}")
+        }
+    }
+
+    // A plan the engine cannot play is left out: the pair blends its own way.
+    override fun setServerTransition(fromItemId: String, toItemId: String, plan: ServerTransition?) = ifOpen(Unit) {
+        try {
+            engine.setServerTransition(fromItemId, toItemId, plan)
+        } catch (e: EngineException) {
+            System.err.println("automix: the server's blend from $fromItemId into $toItemId was not taken: ${e.message}")
         }
     }
 

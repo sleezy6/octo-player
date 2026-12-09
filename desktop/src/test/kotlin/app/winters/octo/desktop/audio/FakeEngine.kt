@@ -48,6 +48,13 @@ class FakeEngine : AudioEngine {
         if (profile == null) profiles.remove(itemId) else profiles[itemId] = profile
     }
 
+    // Server blends handed over, by the two item ids.
+    val serverTransitions = mutableMapOf<Pair<String, String>, app.winters.octo.audio.ServerTransition>()
+
+    override fun setServerTransition(fromItemId: String, toItemId: String, plan: app.winters.octo.audio.ServerTransition?) {
+        if (plan == null) serverTransitions.remove(fromItemId to toItemId) else serverTransitions[fromItemId to toItemId] = plan
+    }
+
     override fun setListener(listener: (EngineEvent) -> Unit) {
         this.listener = listener
     }

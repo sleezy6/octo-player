@@ -7,12 +7,13 @@
 //! normal after the blend. Outside a blend none of these touch the sound.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use crate::automix::{
-    BEAT_MATCH_SETTLE_MS, Biquad, FadeCurve, LiveAnalysis, LiveAnalyzer, RATE_RANGE, SILENCE_BELOW_BODY_DB,
-    SILENCE_FLOOR_DB, TransitionKind, TransitionPlan, beat_match_rate_at, drop_cut_at_ms,
-    incoming_high_pass_hz, outgoing_high_pass_hz, outgoing_low_pass_hz, stepped_outgoing_low_pass_hz,
-    transition_gains,
+    BEAT_MATCH_SETTLE_MS, Biquad, CurveEq, CurvePlan, FadeCurve, LiveAnalysis, LiveAnalyzer, RATE_RANGE,
+    SILENCE_BELOW_BODY_DB, SILENCE_FLOOR_DB, TransitionKind, TransitionPlan, beat_match_rate_at,
+    drop_cut_at_ms, incoming_high_pass_hz, outgoing_high_pass_hz, outgoing_low_pass_hz,
+    stepped_outgoing_low_pass_hz, transition_gains,
 };
 use crate::deck::Deck;
 use crate::error::Failure;
@@ -21,7 +22,7 @@ use crate::lane::{Lane, LaneState, Span};
 use crate::pace::{Pace, PaceStage, Stretch};
 use crate::scout::PcmSink;
 use crate::sound::biquad::FilterBank;
-use crate::sound::model::SoundSettings;
+use crate::sound::model::{EqFilter, FilterType, SoundSettings, coefficients, pass_coefficients};
 use crate::sound::replaygain::Loudness;
 use crate::sound::shaper::SoundShaper;
 
@@ -143,6 +144,9 @@ pub struct FadeShape {
     pub both_heard_ms: (f64, f64),
     pub lock_ms: f64,
     pub drift_gap: f64,
+    /// A blend the server planned (this fork): its curves set both songs' faders, EQ and the
+    /// incoming song's rate in place of the shape above.
+    pub curves: Option<Arc<CurvePlan>>,
 }
 
 impl Default for FadeShape {
@@ -162,6 +166,7 @@ impl Default for FadeShape {
             both_heard_ms: (0.0, 0.0),
             lock_ms: 0.0,
             drift_gap: 0.0,
+            curves: None,
         }
     }
 }
@@ -192,6 +197,7 @@ impl FadeShape {
             both_heard_ms: (plan.both_heard_start_ms as f64, plan.both_heard_end_ms as f64),
             lock_ms: plan.lock_ms,
             drift_gap: plan.drift_gap,
+            curves: None,
         }
     }
 }
@@ -232,6 +238,9 @@ struct Fade {
     // of a fixed length.
     overlap_ms: f64,
     sweeps: Option<Sweeps>,
+    // A server's blend: its curves, and the EQ they drive on both songs.
+    curves: Option<Arc<CurvePlan>>,
+    curve_filters: Option<CurveFilters>,
     // Mean square under which the outgoing song counts as silent.
     gate: Option<f32>,
     quiet: u64,
@@ -273,6 +282,11 @@ impl Fade {
     // Both songs' gains at frame `done` of the blend, with its headroom.
     fn gains_at(&self, done: u64) -> (f32, f32) {
         let p = self.clock.progress(done);
+        // A server's blend (this fork): its volume curves are both faders.
+        if let Some(curves) = &self.curves {
+            let (gout, gin) = curves.gains(p);
+            return (gout as f32, gin as f32);
+        }
         let (mut gout, mut gin) = transition_gains(
             self.kind,
             self.curve,
@@ -465,6 +479,87 @@ impl Sweeps {
     }
 }
 
+// A server's blend's EQ on both songs (this fork): a high shelf, a mid peak and a low shelf on
+// each, and on the incoming one a high-pass in place of its shelf when the blend has one, all
+// retuned from the curves every `SWEEP_STEP` frames.
+struct CurveFilters {
+    rate: u32,
+    outgoing: FilterBank,
+    incoming: FilterBank,
+}
+
+impl CurveFilters {
+    fn new(rate: u32, curves: &CurvePlan) -> Self {
+        let flat = |hz: f64| {
+            let filter = EqFilter {
+                filter_type: FilterType::Peak,
+                frequency: hz as f32,
+                gain_db: 0.0,
+                q: 0.7,
+                enabled: true,
+            };
+            coefficients(&filter, rate)
+        };
+        let bank =
+            || FilterBank::new(2, vec![flat(curves.high_hz), flat(curves.mid_hz), flat(curves.bass_hz)]);
+        let mut filters = CurveFilters { rate, outgoing: bank(), incoming: bank() };
+        filters.tune(curves, 0.0);
+        filters
+    }
+
+    fn bands(&self, curves: &CurvePlan, eq: CurveEq) -> [crate::sound::model::Coefficients; 3] {
+        let band = |filter_type, hz: f64, db: f64, q: f64| {
+            let filter = EqFilter {
+                filter_type,
+                frequency: hz as f32,
+                gain_db: db as f32,
+                q: q as f32,
+                enabled: true,
+            };
+            coefficients(&filter, self.rate)
+        };
+        let low = match eq.high_pass_hz {
+            Some(hz) => pass_coefficients(true, hz as f32, self.rate),
+            None => band(FilterType::LowShelf, curves.bass_hz, eq.bass_db, crate::automix::BUTTERWORTH_Q),
+        };
+        [
+            band(FilterType::HighShelf, curves.high_hz, eq.high_db, crate::automix::BUTTERWORTH_Q),
+            band(FilterType::Peak, curves.mid_hz, eq.mid_db, curves.mid_q),
+            low,
+        ]
+    }
+
+    fn tune(&mut self, curves: &CurvePlan, t: f64) {
+        for (i, c) in self.bands(curves, curves.outgoing_eq(t)).into_iter().enumerate() {
+            self.outgoing.set(i, c);
+        }
+        for (i, c) in self.bands(curves, curves.incoming_eq(t)).into_iter().enumerate() {
+            self.incoming.set(i, c);
+        }
+    }
+
+    // Filters `frames` frames of each song, `done` frames into a blend whose progress at a frame
+    // is `progress`.
+    fn run(
+        &mut self,
+        curves: &CurvePlan,
+        outgoing: &mut [f32],
+        incoming: &mut [f32],
+        frames: usize,
+        done: u64,
+        progress: impl Fn(u64) -> f64,
+    ) {
+        let mut at = 0;
+        while at < frames {
+            let n = SWEEP_STEP.min(frames - at);
+            self.tune(curves, progress(done + at as u64));
+            self.outgoing.process(&mut outgoing[at * 2..], n);
+            self.incoming.process(&mut incoming[at * 2..], n);
+            at += n;
+        }
+    }
+}
+
 // The incoming song played at another rate, pitch kept, to line its tempo
 // up with the outgoing one: held through the blend, then eased back to
 // normal (`automix::beat_match_rate_at`), after which it passes straight
@@ -473,6 +568,8 @@ struct Rated {
     key: u64,
     out_rate: u32,
     from: f64,
+    // A server's blend whose speed curves set the rate through the blend (this fork).
+    curve: Option<Arc<CurvePlan>>,
     hold: u64,
     ease: u64,
     done: u64,
@@ -491,6 +588,7 @@ impl Rated {
             key,
             out_rate,
             from,
+            curve: None,
             hold,
             ease: (BEAT_MATCH_SETTLE_MS / 1_000.0 * out_rate as f64) as u64,
             done: 0,
@@ -502,9 +600,21 @@ impl Rated {
         }
     }
 
+    // The same rate stage following `curve` through the `hold` frames of a blend, then easing
+    // from where the curve ends back to normal.
+    fn following(key: u64, out_rate: u32, curve: Arc<CurvePlan>, hold: u64) -> Self {
+        let mut rated = Rated::new(key, out_rate, curve.incoming_rate(0.0), hold);
+        rated.curve = Some(curve);
+        rated
+    }
+
     fn rate_at(&self, done: u64) -> f64 {
         let ms = |frames: u64| frames as f64 * 1_000.0 / self.out_rate as f64;
-        beat_match_rate_at(self.from, ms(done), ms(self.hold))
+        match &self.curve {
+            Some(curve) if done < self.hold => curve.incoming_rate(done as f64 / self.hold.max(1) as f64),
+            Some(curve) => beat_match_rate_at(curve.incoming_rate(1.0), ms(done), ms(self.hold)),
+            None => beat_match_rate_at(self.from, ms(done), ms(self.hold)),
+        }
     }
 
     fn available(&self) -> usize {
@@ -1126,6 +1236,10 @@ impl Mixer {
                 let clock = fade.clock;
                 sweeps.run(&mut self.b, &mut self.a, frames, fade.done, |d| clock.progress(d));
             }
+            if let (Some(filters), Some(curves)) = (&mut fade.curve_filters, &fade.curves) {
+                let clock = fade.clock;
+                filters.run(curves, &mut self.b, &mut self.a, frames, fade.done, |d| clock.progress(d));
+            }
         } else {
             if let Some(release) = &mut self.release {
                 let wet = &mut self.b[..frames * 2];
@@ -1266,12 +1380,19 @@ impl Mixer {
         self.lane = Some(incoming);
         self.next_transition = Some(Transition::Crossfade { from, frames: plan.frames });
         let shape = plan.shape;
-        let sweeps =
-            (shape.filter_strength > 0.0).then(|| Sweeps::new(self.rate, shape.filter_strength, shape.steps));
+        let curves = shape.curves.clone();
+        let sweeps = (shape.filter_strength > 0.0 && curves.is_none())
+            .then(|| Sweeps::new(self.rate, shape.filter_strength, shape.steps));
+        let curve_filters = curves.as_ref().map(|c| CurveFilters::new(self.rate, c));
         // A rate stage still easing the outgoing song stays with it.
         let easing = self.rated.take().filter(|r| r.key == from);
-        self.rated =
-            shape.rate.filter(|r| (r - 1.0).abs() > 1e-4).map(|r| Rated::new(to, self.rate, r, plan.frames));
+        self.rated = match &curves {
+            Some(c) => c.changes_rate().then(|| Rated::following(to, self.rate, Arc::clone(c), plan.frames)),
+            None => shape
+                .rate
+                .filter(|r| (r - 1.0).abs() > 1e-4)
+                .map(|r| Rated::new(to, self.rate, r, plan.frames)),
+        };
         let gate = shape.silence_gate_db.map(|db| 10f32.powf(db / 10.0));
         self.fade = Some(Fade {
             outgoing: Outgoing { lane: old, rated: easing },
@@ -1286,6 +1407,8 @@ impl Mixer {
             curve: shape.curve,
             overlap_ms: plan.frames as f64 * 1_000.0 / self.rate as f64,
             sweeps,
+            curves,
+            curve_filters,
             gate,
             quiet: 0,
             headroom_db: shape.headroom_db,

@@ -332,6 +332,7 @@ fn render_pair(a: &str, b: &str, out: &Path, opts: &Options) -> Result<Outcome, 
         both_heard_ms: (plan.both_heard_start_ms as f64, plan.both_heard_end_ms as f64),
         lock_ms: plan.lock_ms,
         drift_gap: plan.drift_gap,
+        curves: None,
     };
     let wanted = ((plan.start_secs() - from + overlap + AROUND_SECS) * RATE as f64) as usize;
     let (samples, markers) = render(a, b, from, plan.start_secs(), plan.entry_secs(), frames, shape, wanted)?;

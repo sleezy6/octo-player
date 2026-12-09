@@ -15,6 +15,7 @@ pub mod envelope;
 pub mod features;
 pub mod planner;
 pub mod profile;
+pub mod server_plan;
 pub mod song_profile;
 
 pub use curves::*;
@@ -32,6 +33,7 @@ pub use planner::{
 pub use profile::{
     PROFILE_REVISION, PROFILE_VERSION, SectionProfile, TransitionProfile, level_code, level_of_code,
 };
+pub use server_plan::{CurveEq, CurvePlan, ServerCurves, ServerTransition};
 pub use song_profile::{SongProfile, SongProfileSection, SongProfileTempo};
 
 use crate::crossfade::{FadeSong, SHORTEST_FADE_MS};

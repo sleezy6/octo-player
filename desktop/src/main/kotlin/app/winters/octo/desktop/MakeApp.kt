@@ -8,6 +8,7 @@ import app.winters.octo.desktop.settings.DesktopOs
 import app.winters.octo.desktop.settings.SettingsStore
 import app.winters.octo.desktop.system.PortalWatcher
 import app.winters.octo.subsonic.OCTO_TRANSITIONS
+import app.winters.octo.subsonic.OCTO_TRANSITION_PLANS
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,7 @@ fun makeApp(
         { made?.connection?.headers.orEmpty() + parts.accounts.security.deviceHeaders() },
         { id -> made?.fetches?.landedId(id) },
         transitions = { made?.connection?.supports(OCTO_TRANSITIONS) == true },
+        transitionPlans = { made?.connection?.supports(OCTO_TRANSITION_PLANS) == true },
         params = { made?.streamParams() ?: mapOf("format" to "raw") },
         kept = { id -> made?.offline?.localFile(id) },
         gatewayOrigins = { made?.connection?.gatewayOrigins.orEmpty() },

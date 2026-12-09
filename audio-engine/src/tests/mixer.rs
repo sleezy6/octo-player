@@ -1415,3 +1415,77 @@ fn a_blend_cut_short_glides_both_songs_to_their_ends() {
     let b_next = out[(gone + 1) * 2 + 1];
     assert!((b_next - b_now - 1.0 / 32_768.0).abs() < 1e-6, "{b_now} {b_next}");
 }
+
+// ---- a blend the server planned (this fork: AudioMuse-AI's curves) ----
+
+fn server_shape(
+    outgoing: crate::automix::ServerCurves,
+    incoming: crate::automix::ServerCurves,
+    fade: u64,
+) -> FadeShape {
+    let plan = crate::automix::ServerTransition {
+        kind: "test".into(),
+        start_ms: 1_000,
+        entry_ms: 0,
+        overlap_ms: (fade * 1_000 / RATE as u64) as i64,
+        step_ms: fade as f64 * 1_000.0 / RATE as f64 / 4.0,
+        high_hz: 6_000.0,
+        mid_hz: 1_000.0,
+        mid_q: 0.7,
+        bass_hz: 200.0,
+        incoming_high_pass_hz: None,
+        outgoing,
+        incoming,
+    }
+    .to_plan()
+    .expect("a plan");
+    FadeShape { curves: Some(plan), ..Default::default() }
+}
+
+fn faders(volume: Vec<f64>) -> crate::automix::ServerCurves {
+    crate::automix::ServerCurves { volume, speed: vec![], high_db: vec![], mid_db: vec![], bass_db: vec![] }
+}
+
+#[test]
+fn a_server_blend_sets_the_faders_from_its_curves() {
+    let fade = 24_000u64;
+    // A dip and a late rise no formula of the engine's own makes.
+    let shape =
+        server_shape(faders(vec![1.0, 1.0, 0.2, 0.1, 0.0]), faders(vec![0.0, 0.1, 0.2, 1.0, 1.0]), fade);
+    let curves = shape.curves.clone().expect("curves");
+    let (out, _) = blend(shape, fade, 0.0, 96_000);
+    let fade_start = 48_000 + LATENCY;
+    for i in (0..fade as usize).step_by(1_499) {
+        let (gout, _) = curves.gains(i as f64 / fade as f64);
+        assert!((out[(fade_start + i) * 2] as f64 - 0.25 * gout).abs() < 1e-4, "at {i}");
+    }
+}
+
+#[test]
+fn a_server_blend_cuts_the_bands_its_curves_name() {
+    let fade = 24_000u64;
+    let flat = server_shape(faders(vec![1.0, 1.0]), faders(vec![0.0, 1.0]), fade);
+    let bass_cut =
+        crate::automix::ServerCurves { bass_db: vec![0.0, -40.0, -40.0], ..faders(vec![1.0, 1.0]) };
+    let cut = server_shape(bass_cut, faders(vec![0.0, 1.0]), fade);
+    let (a, _) = blend(flat, fade, 0.0, 96_000);
+    let (b, _) = blend(cut, fade, 0.0, 96_000);
+    let fade_start = 48_000 + LATENCY;
+    // A is a steady level, all bass: once its low shelf is down 40 dB, little of it is left.
+    let late = fade_start + fade as usize * 3 / 4;
+    assert!((a[late * 2] - 0.25).abs() < 1e-3, "{}", a[late * 2]);
+    assert!(b[late * 2].abs() < 0.25 * 0.05, "{}", b[late * 2]);
+    // Before the blend nothing differs.
+    assert_eq!(a[..fade_start * 2], b[..fade_start * 2]);
+}
+
+#[test]
+fn a_server_blend_rates_the_incoming_song_by_its_speed_curves() {
+    let fade = 24_000u64;
+    let faster = crate::automix::ServerCurves { speed: vec![1.04, 1.04], ..faders(vec![0.0, 1.0]) };
+    let shape = server_shape(faders(vec![1.0, 0.0]), faster, fade);
+    let (_, markers) = blend(shape, fade, 0.0, 96_000);
+    let b = markers.iter().find(|m| m.key == 2).expect("a marker for B");
+    let speed = b.secs_per_frame * RATE as f64;
+    assert!((speed - 1.04).abs() < 1e-3, "{speed}");
+}

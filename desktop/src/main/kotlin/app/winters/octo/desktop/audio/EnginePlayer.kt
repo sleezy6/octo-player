@@ -75,6 +75,9 @@ class EnginePlayer(
     // Hands the engine the server's transition profiles of the songs about
     // to blend, when it has them.
     private val profiles: EngineProfiles? = null,
+    // Hands the engine the blend the server planned from the playing song
+    // into the next one, when it has one (this fork: AudioMuse-AI's).
+    private val plans: EnginePlans? = null,
     override val lengths: RealLengths = RealLengths(),
 ) : DesktopPlayer, SoundTarget {
     private val queue = PlayQueue(random)
@@ -684,11 +687,14 @@ class EnginePlayer(
     // The playing entry and the one after it get their profiles, so a
     // song's profile is usually there from when it is next.
     private fun askProfiles() {
-        val profiles = profiles ?: return
         val current = queue.currentEntry ?: return
         val ordered = engineOrder()
         val at = ordered.indexOfFirst { it.key == current.key }
-        profiles.follow(listOfNotNull(current, ordered.getOrNull(at + 1)))
+        val next = ordered.getOrNull(at + 1)
+        profiles?.follow(listOfNotNull(current, next))
+        // The blend between the two, planned on the server, is asked for now
+        // too: it takes the server a few seconds to work out.
+        plans?.follow(current, next)
     }
 
     // Every entry, in the order they play.

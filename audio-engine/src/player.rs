@@ -15,7 +15,7 @@ use crate::api::{
     RepeatMode,
 };
 use crate::automix::{
-    AutomixSettings, HEAD_SECS, LATEST_EXIT_SECS, LEAD_SECS, LiveAnalysis, PlanInput, TAIL_SECS,
+    AutomixSettings, CurvePlan, HEAD_SECS, LATEST_EXIT_SECS, LEAD_SECS, LiveAnalysis, PlanInput, TAIL_SECS,
     TransitionContext, TransitionKind, TransitionPlan, TransitionProfile,
 };
 use crate::crossfade::{FadeSong, SHORTEST_FADE_MS, blend_decision};
@@ -53,6 +53,9 @@ const SCOUT_LIMIT: Duration = Duration::from_secs(20);
 // How many songs' transition profiles are kept before those no longer
 // queued are let go.
 const PROFILES_KEPT: usize = 64;
+
+// How many server-planned blends are kept before those for songs no longer queued go.
+const SERVER_PLANS_KEPT: usize = 64;
 
 /// The latest a waiting blend is decided: this long, in song time, before
 /// the longest blend or intro at the end of the song would have to start
@@ -107,6 +110,7 @@ pub enum Command {
     SetCrossfade(u32),
     SetAutomix(AutomixSettings),
     SetProfile { item_id: String, profile: Option<Arc<TransitionProfile>> },
+    SetServerTransition { from_id: String, to_id: String, plan: Option<Arc<CurvePlan>> },
     SetEq(EqSettings),
     SetReplayGain(ReplayGainSettings),
     SetDsp(DspSettings),
@@ -357,6 +361,8 @@ struct Player {
     automix: AutomixSettings,
     // Transition profiles from the app, by queue item id.
     profiles: HashMap<String, Arc<TransitionProfile>>,
+    // Blends the server planned, by the queue item ids of the two songs (this fork).
+    server_plans: HashMap<(String, String), Arc<CurvePlan>>,
     upcoming: Option<Upcoming>,
     lined: Option<Lined>,
     scouting: Scouting,
@@ -415,6 +421,7 @@ pub fn run(driven: Driven) {
         crossfade_ms: 0,
         automix: AutomixSettings::default(),
         profiles: HashMap::new(),
+        server_plans: HashMap::new(),
         upcoming: None,
         lined: None,
         scouting: Scouting::default(),
@@ -550,6 +557,19 @@ impl Player {
                 }
                 None => {
                     self.profiles.remove(&item_id);
+                }
+            },
+            Command::SetServerTransition { from_id, to_id, plan } => match plan {
+                Some(plan) => {
+                    self.server_plans.insert((from_id, to_id), plan);
+                    if self.server_plans.len() > SERVER_PLANS_KEPT {
+                        let queued: Vec<&str> = self.queue.iter().map(|e| e.item.id.as_str()).collect();
+                        self.server_plans
+                            .retain(|(a, b), _| queued.contains(&a.as_str()) && queued.contains(&b.as_str()));
+                    }
+                }
+                None => {
+                    self.server_plans.remove(&(from_id, to_id));
                 }
             },
             Command::SetAutomix(settings) => {
@@ -1124,6 +1144,28 @@ impl Player {
         tail && head
     }
 
+    // The blend the server planned from the song at `current` into the one at `next`, while
+    // smart transitions are on, when it fits both songs as they are known now.
+    fn server_plan_for(
+        &self,
+        current: usize,
+        next: usize,
+        current_song: &FadeSong,
+        next_song: &FadeSong,
+    ) -> Option<Arc<CurvePlan>> {
+        if !self.automix.smart_transitions {
+            return None;
+        }
+        let key = (self.queue.get(current)?.item.id.clone(), self.queue.get(next)?.item.id.clone());
+        let plan = self.server_plans.get(&key)?;
+        let (a_len, b_len) = (current_song.duration_ms as i64, next_song.duration_ms as i64);
+        let fits = a_len > 0
+            && b_len > 0
+            && plan.start_ms + plan.overlap_ms <= a_len
+            && plan.entry_ms + plan.overlap_ms < b_len;
+        fits.then(|| Arc::clone(plan))
+    }
+
     // The transition profile the app handed over for the queued song at `index`.
     fn profile_at(&self, index: usize) -> Option<&Arc<TransitionProfile>> {
         self.profiles.get(&self.queue.get(index)?.item.id)
@@ -1278,8 +1320,12 @@ impl Player {
         let blend_ms = (fade_ms as f64 * speed).round() as i64;
         let now_ms = (position * 1_000.0) as i64;
         let gain_db = self.incoming_gain_db(&deck, &loudness);
-        let (mut plan, live) =
-            self.make_plan(current, next, &current_song, &next_song, blend_ms, gain_db, now_ms);
+        // A blend the server planned for these two songs plays in place of the engine's own.
+        let server = self.server_plan_for(current, next, &current_song, &next_song);
+        let (mut plan, live) = match &server {
+            Some(curves) => (curves.transition_plan(), None),
+            None => self.make_plan(current, next, &current_song, &next_song, blend_ms, gain_db, now_ms),
+        };
         if plan.kind == TransitionKind::Gapless {
             let why = plan.reason.strip_prefix("gapless: ").unwrap_or(&plan.reason).to_string();
             self.join_gaplessly(current_key, key, deck, loudness, total, &why);
@@ -1319,7 +1365,9 @@ impl Player {
             .or_else(|| self.profile_at(current).and_then(|p| p.body_db));
         // The outgoing song's silence gate comes from its level, as heard so
         // far or else from its profile.
-        let shape = FadeShape::for_plan(&plan, body_db);
+        let mut shape = FadeShape::for_plan(&plan, body_db);
+        // A server's curves are lined up with its own start: a blend moved later plays as usual.
+        shape.curves = server.filter(|_| !plan.late);
         let rate = self.mixer.as_ref().map(|m| m.rate()).unwrap_or(48_000) as f64;
         let frames = (plan.overlap_secs() * rate) as u64;
         if let Some(mixer) = self.mixer.as_mut() {
