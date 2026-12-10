@@ -124,6 +124,10 @@ class SettingsGoldenRowsTest {
             DOWNLOAD_FORMAT_TITLE to "the Kept on this computer card's choice of what smaller downloads are saved as",
             "Send crash reports to your Octo server" to "About's Problems card: the switch for sending crash reports to an Octo server, drawn only with one",
             "Crash reports" to "About's Problems card: the list of crash reports kept on this computer",
+            // This copy's own rows (sleezy6).
+            "In album grids" to "the Full player card's choice of animated covers in album grids: off, on hover or always",
+            "Songs you hear" to "Audio quality's Explicit songs card: everything, clean only or the server's default",
+            "Clean only" to "Audio quality's Explicit songs card when the family plan keeps songs clean",
         )
     }
 }

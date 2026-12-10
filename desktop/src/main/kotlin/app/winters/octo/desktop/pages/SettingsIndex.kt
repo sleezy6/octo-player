@@ -258,6 +258,10 @@ val DesktopSettingsIndex: List<SettingsIndexEntry> = index {
         card(QUALITY_ON_THIS_DEVICE, needs = setOf(SettingsNeed.Family), listed = false) {
             row(QUALITY_ON_THIS_DEVICE, listOf("quality", "device", "family", "app", "my account", "this app"), "Your account's choice, or this app's")
         }
+        card("Explicit songs", needs = setOf(SettingsNeed.Family), listed = false) {
+            row("Songs you hear", listOf("explicit", "clean", "parental", "lyrics", "swearing", "kids", "family"), "Everything, clean only, or the server's default, for every app")
+            row("Clean only", listOf("explicit", "clean", "kids", "family"), "Your family plan keeps songs clean")
+        }
         card("From your server", id = "stream", listed = false) {
             row("Stream quality", listOf("quality", "bitrate", "kbps", "streaming", "original", "opus", "mp3", "lossless"), "How songs stream from the server")
         }
@@ -298,6 +302,7 @@ val DesktopSettingsIndex: List<SettingsIndexEntry> = index {
         }
         card("Full player", listed = false) {
             row(AnimatedArtSetting.TITLE, listOf("animated", "cover", "artwork", "video", "loop", "apple music", "album art", "full screen", "square"), AnimatedArtSetting.ABOUT)
+            row("In album grids", listOf("animated", "cover", "artwork", "loop", "album grid", "hover", "moving"), "Animated covers in album grids: off, on hover or always")
             row("Brightness cap", listOf("background", "dim", "white", "readable", "full player"), "How bright the background may get, so words stay readable")
         }
         card("Covers", listed = false) {
