@@ -1,5 +1,6 @@
 package app.winters.octo.desktop.system
 
+import app.winters.octo.desktop.animated.MiniPlayerCover
 import app.winters.octo.desktop.window.appTextPixels
 import app.winters.octo.desktop.window.useTextPixels
 import app.winters.octo.desktop.ui.MarkedTitle
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -119,6 +119,7 @@ import androidx.compose.ui.graphics.Shape
 import app.winters.octo.desktop.ui.isOutside
 import app.winters.octo.desktop.ui.rememberPosition
 import app.winters.octo.desktop.window.Frame
+import app.winters.octo.desktop.window.dragsWindow
 import app.winters.octo.desktop.window.ResizeEdges
 import app.winters.octo.desktop.window.roundWindowsCorners
 import app.winters.octo.desktop.window.systemRoundsWindows
@@ -358,7 +359,9 @@ fun MiniPlayerWindow(
                             actions = actions,
                             note = pinNote,
                             shape = if (systemRounds) RectangleShape else MenuShape,
-                            dragArea = { modifier -> if (!prefs.miniPlayerPinned) WindowDraggableArea(modifier) {} },
+                            // Moved by the spot grabbed, as Octo's window is, so it
+                            // crosses screens of other scales smoothly.
+                            dragArea = { modifier -> if (!prefs.miniPlayerPinned) Box(modifier.dragsWindow(frame, fills = false)) },
                         )
                         if (!prefs.miniPlayerPinned) ResizeEdges(frame, thickness = Space.Xs)
                     }
@@ -486,7 +489,7 @@ private fun MiniCover(app: AppState, state: PlayerState, panel: MiniPanel?, pinn
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight)
             Box(Modifier.size(side)) {
-                MiniArt(app, state, Modifier.fillMaxSize(), Corner.ArtLShape)
+                MiniArt(app, state, Modifier.fillMaxSize(), Corner.ArtLShape, moving = true)
                 // A soft shade at the top, so the buttons read on any cover.
                 Box(Modifier.fillMaxWidth().height(ControlHeight.L + Space.Xl).background(TopShade, Corner.ArtLShape))
                 Box(Modifier.align(Alignment.TopEnd).padding(Space.Xs)) { WindowButtons(pinned, bar = false, actions) }
@@ -551,12 +554,17 @@ private fun MiniWithPanel(app: AppState, state: PlayerState, panel: MiniPanel, p
 
 private val TopShade = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))
 
-// The playing song's cover, or a station's picture.
+// The playing song's cover, or a station's picture. `moving` (the fork's,
+// the large cover only): the album's animated loop over it, if any.
 @Composable
-private fun MiniArt(app: AppState, state: PlayerState, modifier: Modifier, shape: Shape, small: Boolean = false) {
+private fun MiniArt(app: AppState, state: PlayerState, modifier: Modifier, shape: Shape, small: Boolean = false, moving: Boolean = false) {
     val live = state.live
-    if (live != null) LiveCover(app, live, modifier, shape, small = small)
-    else Cover(state.current?.song?.coverArt, modifier, shape = shape, placeholder = OctoIcons.Songs, retry = true)
+    val song = state.current?.song
+    when {
+        live != null -> LiveCover(app, live, modifier, shape, small = small)
+        moving -> MiniPlayerCover(app, song?.albumId, song?.coverArt, seen = true, shape = shape, modifier = modifier)
+        else -> Cover(song?.coverArt, modifier, shape = shape, placeholder = OctoIcons.Songs, retry = true)
+    }
 }
 
 // The song's title and artist, or that nothing plays. A station shows the

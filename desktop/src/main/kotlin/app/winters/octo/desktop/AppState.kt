@@ -426,6 +426,10 @@ class AppState(
         folderTree = PlaylistFolderTree(answer.folders, answer.places)
     }
 
+    // The listener's playlists with a cover uploaded to Navidrome, which
+    // shows in place of a designed one (PlaylistCovers.kt).
+    var ownCovers by mutableStateOf<Set<String>>(emptySet())
+
     private val keptShelves = homeShelves?.let { HomeShelfStore(it, KeptShelves.serializer()) }
 
     var sidePanel by mutableStateOf(SidePanel.of(settings.current.sidePanel))
@@ -699,6 +703,7 @@ class AppState(
             noticeDetail = null
             starOverrides.clear()
             ratingOverrides.clear()
+            ownCovers = emptySet()
             failedSongs.clear()
             failedOrder.clear()
             playlistViews.clear()
@@ -1071,6 +1076,15 @@ class AppState(
                 playlists = client.playlists()
                 playlistsReadAt = System.currentTimeMillis()
                 home?.playlistsAnswered(playlists)
+                // A page's own copy takes the list's cover, which changes
+                // when a cover is uploaded or taken away (here or elsewhere).
+                for (listed in playlists) {
+                    val view = playlistViews[listed.id] ?: continue
+                    if (view.client === client && view.playlist.coverArt != listed.coverArt) {
+                        playlistViews[listed.id] = PlaylistView(client, view.playlist.copy(coverArt = listed.coverArt))
+                    }
+                }
+                readOwnCovers()
             } catch (e: SubsonicException) {
                 // The sidebar keeps what it had.
             }
@@ -1089,6 +1103,12 @@ class AppState(
     // Takes a playlist out of the sidebar's list at once.
     internal fun dropPlaylist(id: String) {
         playlists = playlists.filterNot { it.id == id }
+    }
+
+    // Puts a playlist's new cover in at once, as the server answered it.
+    internal fun swapPlaylistCover(id: String, coverArt: String?) {
+        playlists = playlists.map { if (it.id == id) it.copy(coverArt = coverArt) else it }
+        playlistViews[id]?.let { playlistViews[id] = PlaylistView(it.client, it.playlist.copy(coverArt = coverArt)) }
     }
 
     // When the sidebar's playlists were last read.

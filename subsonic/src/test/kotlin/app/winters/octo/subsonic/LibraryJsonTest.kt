@@ -31,7 +31,7 @@ class LibraryJsonTest {
 
     private val artist = Artist(
         id = "ar1", name = "Kavinsky", coverArt = "ar-ar1", albumCount = 3, starred = "2026-09-23T08:00:00Z",
-        musicBrainzId = "0a1b2c3d-0000-4000-8000-000000000003", sortName = "Kavinsky",
+        musicBrainzId = "0a1b2c3d-0000-4000-8000-000000000003", sortName = "Kavinsky", userRating = 4,
     )
 
     @Test

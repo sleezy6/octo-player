@@ -122,6 +122,7 @@ import app.winters.octo.desktop.window.gtkVariant
 import app.winters.octo.desktop.window.macAppearance
 import app.winters.octo.theme.ResolvedPalette
 import kotlinx.coroutines.flow.MutableStateFlow
+import app.winters.octo.desktop.window.ScreenChange
 import app.winters.octo.desktop.window.MIN_HEIGHT
 import app.winters.octo.desktop.window.MIN_WIDTH
 import app.winters.octo.desktop.window.keepsSpot
@@ -397,6 +398,8 @@ fun main(args: Array<String>) {
                     onDispose { window.removeHierarchyListener(onPeerChanged) }
                 }
             }
+            // With the system's frame, the same steady size across screens.
+            remember { if (custom) null else ScreenChange(window, filled = { windowState.placement != WindowPlacement.Floating }) }
             LaunchedEffect(Unit) {
                 frame = own
                 window.minimumSize = Dimension(MIN_WIDTH.toInt(), MIN_HEIGHT.toInt())

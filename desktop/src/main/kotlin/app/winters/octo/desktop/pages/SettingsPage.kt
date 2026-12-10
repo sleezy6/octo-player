@@ -62,6 +62,7 @@ import app.winters.octo.desktop.ui.LocalSoftwareDrawing
 import app.winters.octo.discovery.LIBRARY_ONLY_HELP
 import app.winters.octo.discovery.LIBRARY_ONLY_SETTING
 import app.winters.octo.server.serverOffers
+import app.winters.octo.desktop.settings.AnimatedGrids
 import kotlin.math.roundToInt
 
 // Settings: one page at a time, picked in Settings' list in the sidebar's
@@ -202,6 +203,11 @@ private fun AppearanceCards(app: AppState, settings: AppSettings) {
         PictureChoiceRow(AnimatedArtSetting.TITLE, animatedHelp, AnimatedArtSetting.entries, animated, AnimatedArtSetting::label, { choice ->
             appearance { it.copy(animatedArt = choice.key) }
         }) { AnimatedArtPicture(it) }
+        if (animated != AnimatedArtSetting.Off) {
+            ChoiceRow("In album grids", gridsHelp(look.animatedGrids), AnimatedGrids.entries, look.animatedGrids, ::gridsName) { grids ->
+                appearance { it.copy(animatedGrids = grids) }
+            }
+        }
         SliderRow("Brightness cap", "Lower it if bright covers make words hard to read.", "${look.wash.brightnessCap}%", (look.wash.brightnessCap - 20) / 80f, { x ->
             wash { it.copy(brightnessCap = (20 + x * 80).roundToInt()) }
         }, live = false)
@@ -365,3 +371,15 @@ private fun motionHelp(motion: AmbienceMotion): String = when (motion) {
 // The version the build stamped, or "Development build" when run from source
 // without it.
 fun appVersion(): String = System.getProperty("octo.version")?.takeIf(String::isNotBlank) ?: "Development build"
+
+private fun gridsName(grids: AnimatedGrids): String = when (grids) {
+    AnimatedGrids.Off -> "Off"
+    AnimatedGrids.Hover -> "On hover"
+    AnimatedGrids.Always -> "Always"
+}
+
+private fun gridsHelp(grids: AnimatedGrids): String = when (grids) {
+    AnimatedGrids.Off -> "Album grids keep still covers."
+    AnimatedGrids.Hover -> "The album under the pointer moves."
+    AnimatedGrids.Always -> "Every album in sight moves. Uses more power and downloads more."
+}

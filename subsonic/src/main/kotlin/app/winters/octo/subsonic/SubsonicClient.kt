@@ -1028,6 +1028,21 @@ class SubsonicClient(
         return exchange(Request.Builder().url(url(endpoint)).post(form).build(), endpoint, http)
     }
 
+    // Sends `bytes` as the body of a call, its sign-in and `params` in the
+    // address, and reads the answer under `key`.
+    internal suspend fun <T> postBytes(
+        endpoint: String,
+        params: Map<String, String>,
+        bytes: ByteArray,
+        type: String,
+        key: String,
+        serializer: KSerializer<T>,
+    ): T {
+        val request = Request.Builder().url(url(endpoint, params)).post(bytes.toRequestBody(type.toMediaType())).build()
+        val body = exchange(request, endpoint)
+        return withContext(Dispatchers.Default) { decode(body, key, serializer, null) }
+    }
+
     private suspend fun exchange(request: Request, endpoint: String, http: OkHttpClient = this.http): String {
         val body = try {
             val response = http.newCall(request).await()
@@ -1065,6 +1080,9 @@ class SubsonicClient(
     // The family page's calls on this server, through this client's
     // connections and headers, each signed as every Subsonic call is.
     fun familyWeb(): FamilyWeb = FamilyWeb(baseUrl, http, ::signed)
+
+    // Navidrome's own API at the server's address, for playlist covers.
+    val navidrome: NavidromeNative by lazy { NavidromeNative({ baseUrl }, http, { credentials.username }, { credentials.passwordOrNull() }) }
 
     // The same server, headers and route signed in with another secret, for
     // checking a password without touching this client.
